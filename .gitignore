@@ -1,0 +1,26 @@
+# Only product source, release tooling and self-authored fixtures enter the distribution repository.
+/*
+!/.gitignore
+!/.github/
+!/web/
+!/distribution/
+!/mvp/
+/mvp/*
+!/mvp/*.py
+!/mvp/Extractor/
+!/mvp/www/
+!/mvp/tests/
+*.dwg
+*.dxf
+*.xlsx
+*.dwf
+*.bak
+**/__pycache__/
+**/bin/
+**/obj/
+*.exe
+*.dll
+*.zip
+*.msix
+*.pfx
+*.key

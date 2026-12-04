@@ -1,0 +1,67 @@
+@font-face { font-family: "Pretendard"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/Pretendard-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/Pretendard-Medium.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 600; font-style: normal; font-display: swap; src: url("fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/Pretendard-Bold.subset.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/IBMPlexMono-Medium.woff2") format("woff2"); }
+
+:root {
+  --sans: "Pretendard", "Malgun Gothic", sans-serif;
+  --mono: "IBM Plex Mono", Consolas, "Pretendard", monospace;
+  --r: 5px; --r-lg: 9px; --nav-h: 56px; --gutter: 16px; --pad-x: 24px;
+  color-scheme: light;
+  --paper: #f4f6f4;
+  --sheet: #ffffff;
+  --ink: #172e33;
+  --ink2: #334c50;
+  --dim: #53676b;
+  --rule: #cbd5d2;
+  --rule2: #aebdb8;
+  --rule3: #e4eae7;
+  --rule4: #edf1ee;
+  --tick: #b6c3bf;
+  --mark: #217969;
+  --acct: #175c53;
+  --markt: #973d21;
+  --warn: #bd4c27;
+  --warnbg: #fff1e8;
+  --pri: #175c53;
+  --onpri: #ffffff;
+  --selbg: #e3f3ed;
+  --segoff: #d7e0dc;
+  --add: #22653f;
+  --mod: #805914;
+  --addbg: #e6f4ea;
+  --delbg: #fcebe8;
+  --bar: #172e33;
+  --barfg: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #142225;
+  --sheet: #1c2c2f;
+  --ink: #eff6f3;
+  --ink2: #c8d7d4;
+  --dim: #a6b8b5;
+  --rule: #394f51;
+  --rule2: #4c6264;
+  --rule3: #293c3f;
+  --rule4: #243537;
+  --tick: #506466;
+  --mark: #84c8b5;
+  --acct: #a5e3ce;
+  --markt: #ffad91;
+  --warn: #f38c68;
+  --warnbg: #422b27;
+  --pri: #a5e3ce;
+  --onpri: #142825;
+  --selbg: #253e39;
+  --segoff: #334b47;
+  --add: #94d7ac;
+  --mod: #e9be6a;
+  --addbg: #1c372d;
+  --delbg: #40282a;
+  --bar: #d9e8e1;
+  --barfg: #142225;
+}

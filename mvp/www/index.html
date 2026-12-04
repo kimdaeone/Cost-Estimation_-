@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/theme.js"></script>
+<title>도면 적산 · 물량 검토</title><link rel="stylesheet" href="/style.css"><script src="/reference.js" defer></script><script src="/catalog.js" defer></script><script src="/estimate.js" defer></script><script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 이동</a>
+<header class="bar"><div class="shell header"><span class="brand"><i aria-hidden="true"></i>도면 적산</span><span class="work" aria-current="page">물량 검토</span><details id="tools"><summary>도구</summary><div class="tool-body"><div id="exports" class="export-box" hidden><div class="actions"><button id="json">추출 JSON 저장</button><button id="coverage">전체 검토표 저장</button><button class="primary" id="excel" aria-describedby="exportHelp">승인 물량 엑셀 저장</button></div><p id="exportHelp"></p></div><div class="theme-switch" role="group" aria-label="화면 테마">
+<button type="button" data-theme-set="light">밝게</button><button type="button" data-theme-set="dark">어둡게</button><button type="button" data-theme-set="auto">자동</button>
+</div></div></details></div></header>
+<main id="main" class="shell" tabindex="-1">
+<section id="welcome" aria-labelledby="startTitle">
+<h1 id="startTitle">도면 물량 산출</h1><p id="intro">도면에서 산출한 수량을 확인하고, 승인한 품목을 엑셀로 저장하세요.</p>
+<ol class="workflow" aria-label="적산 순서">
+<li aria-current="step"><b>도면 열기</b><small>원본 DWG</small></li>
+<li><b>물량 검토</b><small>도면 위치와 산식 확인</small></li>
+<li><b>승인 물량 저장</b><small>엑셀 파일</small></li>
+</ol></section>
+<div id="feedback" role="status" aria-live="polite"></div>
+<section id="upload" class="panel" aria-labelledby="uploadTitle">
+<h2 id="uploadTitle">어떤 도면을 검토할까요?</h2>
+<p>이 컴퓨터에서 물량을 산출할 DWG 파일을 선택하세요.</p>
+<input type="file" accept=".dwg" id="file" aria-label="원본 DWG 파일" hidden>
+<button id="choose" class="primary" type="button">DWG 선택</button>
+<p class="file-limit">원본 DWG · 최대 128 MiB</p></section>
+<section id="workspace" hidden aria-label="도면 검토">
+<div class="workspace-head"><h1 id="drawing"></h1><button id="replace">다른 도면 열기</button></div>
+<details id="warn" class="notice" hidden><summary id="warnTitle">읽기 경고</summary><ul id="warnings"></ul></details>
+<nav class="review-nav" aria-label="물량 검토 바로가기">
+<a href="#quantityList" id="jumpRows">산출 품목</a><a href="#pendingTitle" id="jumpPending">근거 부족</a><a href="#inventoryTitle" id="jumpInventory">부재표</a>
+<a href="#manual" id="jumpManual">수동 산출</a><button type="button" id="openExport" aria-haspopup="dialog">엑셀 저장</button>
+</nav>
+<dialog id="exportDialog" aria-labelledby="exportTitle"><div class="section-head"><h2 id="exportTitle">엑셀 저장</h2><form method="dialog"><button autofocus>닫기</button></form></div>
+<div class="export-option"><h3>승인 물량산출서</h3><p id="approvedHelp"></p><button type="button" id="saveApproved" aria-describedby="approvedHelp">승인 물량 저장</button></div>
+<div class="export-option"><h3>적산서 전체</h3><p>물량산출서 · 일위대가표 · 단가산출서 · 내역서</p><p id="estimateDownloadHelp"></p><button type="button" id="estimateDownload" aria-describedby="estimateDownloadHelp">적산서 4개 시트 저장</button></div></dialog>
+<div class="review-layout"><section class="panel map-pane" aria-label="도면 탐색">
+<div class="view-head"><h2>도면</h2><button id="layoutMode" aria-pressed="false">도면 전체 화면</button></div>
+<canvas id="cad" tabindex="0" role="img" aria-describedby="legend mapHelp" aria-label="도면 탐색"></canvas>
+<div class="actions map-tools"><button id="zoomOut" aria-label="축소">−</button><button id="zoomIn" aria-label="확대">＋</button><button id="fit">도면 맞춤</button><button id="viewMode">품목 위치</button></div>
+<p class="caption" id="legend"></p><p class="caption" id="mapHelp">드래그·방향키로 이동하고 휠로 확대하거나 축소하세요.</p>
+<form id="mapSearch"><label for="mapTerm">도면 문자 찾기</label><div class="actions"><input id="mapTerm" type="search" required placeholder="검색할 문자"><button>찾기</button><button type="button" id="nextHit" hidden>다음 위치</button></div><p id="mapResult" role="status"></p></form>
+<p id="planViewUnavailable" class="caption" hidden>산출에 사용할 구조 평면도 후보를 찾지 못했습니다. 원본에서 설치 위치를 확인한 뒤 <a href="#manual" id="planViewManual">객체 선택으로 품목 추가</a>를 사용하세요.</p>
+<details id="planView" hidden>
+<summary>구조 평면도 선택</summary>
+<form id="planViewForm">
+<p id="planViewMissing" hidden>부재표 기호 중 수량이 연결되지 않은 항목이 있습니다. 설치 위치가 포함된 구조 평면도를 선택하세요.</p>
+<label for="planScope">산출에 사용할 구조 평면도</label>
+<select id="planScope" required aria-describedby="planViewHelp"></select>
+<p id="planViewHelp" class="caption">도면 위치를 미리 확인한 뒤 적용하세요. 변경된 제안을 검토하세요. 이전 평면도의 승인·반려 상태는 해당 평면도로 돌아가면 복원됩니다.</p>
+<div class="actions"><button id="planPreview" type="button">도면에서 보기</button><button id="applyPlanView" class="primary" type="submit">평면도 적용</button><button id="undoPlanView" type="button" hidden>자동 선택으로 되돌리기</button></div>
+<p id="planViewSaved" class="caption"></p><p id="planViewFeedback" role="status"></p>
+</form>
+</details>
+</section><div class="ledger">
+<div class="estimate-toolbar">
+<div class="estimate-tabs" role="tablist" aria-label="내역서">
+<button type="button" id="quantityTab" role="tab" aria-selected="true" aria-controls="quantityPanel">물량산출서</button>
+<button type="button" id="compositionTab" role="tab" aria-selected="false" aria-controls="compositionPanel" tabindex="-1">일위대가표</button>
+<button type="button" id="pricesTab" role="tab" aria-selected="false" aria-controls="pricesPanel" tabindex="-1">단가산출서</button>
+</div>
+<p id="estimateFeedback" role="status"></p>
+</div>
+<div id="costSelection" class="panel" hidden><label>산출 품목<select id="costItem"></select></label><p id="costSummary" class="caption"></p></div>
+<div id="quantityPanel" role="tabpanel" aria-labelledby="quantityTab">
+<section class="panel quantity-sheet" aria-labelledby="quantityList"><div class="section-head"><h2 id="quantityList" tabindex="-1">물량산출 총괄표</h2><span id="count"></span></div>
+<div class="quantity-columns" id="quantityColumns" aria-hidden="true"><span>품목 · 규격 / 위치 · 산출 방식</span><span>수량</span><span>단위</span><span>상태</span></div><div id="rows" class="rows"></div><div id="emptyQuantity" hidden><h3>자동 산출 후보 0건</h3><p>도면에서 근거 객체를 선택해 수량을 산출하세요.</p><button type="button" id="startManual" class="primary">도면에서 직접 산출</button></div>
+</section>
+<section class="panel" id="pending" aria-labelledby="pendingTitle" hidden>
+<div class="section-head"><h2 id="pendingTitle" tabindex="-1">추가 근거가 필요한 품목</h2></div><ul id="pendingItems" class="pending-items"></ul>
+</section>
+<details id="totalDetails" class="panel"><summary>승인 물량 소계</summary><p class="caption">같은 공종·품목·규격·단위를 합산합니다.</p><div id="quantityTotals"></div></details>
+<section id="evidence" class="panel" hidden><div class="section-head"><h2><span id="item" tabindex="-1"></span> <strong id="quantity"></strong></h2><span id="state" class="tag"></span></div>
+
+<div class="detail"><h3>산출 근거</h3><dl id="facts"></dl><details id="objectDetails"><summary>근거 객체 번호</summary><dl id="objectFacts"></dl></details><details id="scopeEditor"><summary>범위 수정</summary>
+<form id="scopeForm"><div class="scope-fields"><label>산출 범위 수정<input id="editScope" list="scopeChoices" required maxlength="500" aria-describedby="scopeHelp"></label><button id="saveScope" type="submit">범위 저장</button></div><p id="scopeHelp" class="caption" hidden>범위를 저장하면 이 품목의 검토 상태가 제안으로 바뀝니다.</p></form></details></div>
+<details id="quantityEditToggle" class="estimate-editor" hidden><summary>선택 품목 편집</summary>
+<form id="quantityEdit">
+<div class="estimate-fields">
+<label>공종 (선택)<input id="editTrade" maxlength="500"></label><label>품목명<input id="editItem" required maxlength="500"></label>
+<label>산출 범위<input id="editQuantityScope" list="scopeChoices" required maxlength="500"></label>
+<label>규격 (선택)<input id="editSpec" maxlength="500"></label>
+<label><span>수량 <small id="editQuantityUnit" class="caption"></small></span><input id="editQuantity" type="number" inputmode="decimal" step="any" min="0" max="1000000000000"></label>
+</div>
+<p class="caption" id="originalQuantity"></p>
+<label id="quantityReasonField">수량 수정 사유<input id="quantityReason" maxlength="500" placeholder="예: 현장 확인 결과 반영"></label>
+<button type="submit" class="primary" id="saveQuantity">품목·수량 저장</button>
+</form></details>
+<div class="actions" id="review"><button id="approve" class="primary">승인</button><button id="reject">반려</button><button id="undo" hidden>제안으로 되돌리기</button><button id="nextProposal" type="button">다음 제안</button></div>
+</section>
+<details class="panel" id="referencePanel"><summary>외부 산출서와 대조</summary>
+<p>원본 엑셀에서 대조할 범위를 선택하세요.</p>
+<label>기준 산출서 (.xlsx)<input id="referenceFile" type="file" accept=".xlsx"></label>
+<form id="referenceForm" hidden><label>시트<select id="referenceSheet"></select></label>
+<details><summary>원본 시트 미리보기</summary><div id="referencePreview" class="reference-table"></div></details>
+<div class="estimate-fields" id="referenceFields"></div>
+<label id="referenceReplaceLabel" hidden><span><input id="referenceReplace" type="checkbox"> 기존 기준 산출서와 행 연결을 이 범위로 교체합니다.</span></label>
+<button type="submit" id="referenceImport">선택 범위 대조</button></form>
+<p id="referenceFeedback" role="status"></p><p id="referenceSource"></p><div id="referenceResults" class="reference-table"></div>
+</details>
+<div class="queue">
+<section class="panel" id="inventory" aria-labelledby="inventoryTitle">
+<div class="section-head"><h2 id="inventoryTitle" tabindex="-1">부재표 품목</h2></div>
+<p id="inventoryCoverage"></p>
+<label for="inventoryQuery">품목명, 재질, 형태 또는 규격 검색</label><input id="inventoryQuery" type="search" aria-controls="inventoryItems">
+<p id="inventoryResult" class="caption" role="status"></p><ul id="inventoryItems" class="pending-items"></ul>
+</section>
+</div></div>
+<section id="compositionPanel" class="panel" role="tabpanel" aria-labelledby="compositionTab" hidden>
+<details id="assemblyLibrary" hidden><summary>프로젝트 공통 구성</summary>
+<label>등록 이름<input id="assemblyName" maxlength="500"></label><button type="button" id="registerAssembly">저장한 구성 등록</button>
+<label>공통 구성<select id="assemblySelect"></select></label><label>가져올 자원<select id="resourceSelect"></select></label>
+<button type="button" id="loadAssembly">편집 표에 추가</button><p class="caption">추가한 자원의 소요량을 확인하고 구성 저장을 누르세요.</p></details>
+<p id="compositionEmpty">물량산출서에서 품목을 선택하거나 추가하세요.</p>
+<form id="compositionForm" hidden>
+<p class="caption">품목 한 단위에 들어가는 재료비, 노무비, 경비 항목과 소요량을 입력하세요. 구성 금액은 소요량 × 자원 단가입니다.</p>
+<div id="compositionRows" class="resource-rows" role="region" aria-label="일위대가 구성표" hidden></div>
+<div class="actions"><button type="button" id="addResource">구성 추가</button><button type="submit" class="primary" id="saveComposition">구성 저장</button></div>
+</form></section>
+<section id="pricesPanel" class="panel" role="tabpanel" aria-labelledby="pricesTab" hidden>
+<details id="sharePrice" hidden><summary>공통 단가 변경</summary>
+<label>기준 자원<select id="sharedResource"></select></label><button type="button" id="previewPrice">저장한 단가로 변경 미리보기</button>
+<div id="priceImpact" hidden><p>표시 금액은 현재 수량을 적용한 품목 금액입니다. 승인 품목만 내역 합계에 반영합니다.</p><div id="impactRows"></div>
+<button type="button" id="applyPrice">공통 구성과 선택 품목에 적용</button><button type="button" id="cancelPrice">취소</button></div></details>
+<p id="pricesEmpty"></p>
+<form id="pricesForm" hidden>
+<p class="caption">원 단위로 입력하고 단가를 확인한 자료를 적으세요. 견적 환산은 견적금액을 기준수량으로 나눕니다.</p>
+<div id="priceRows" class="resource-rows" role="region" aria-label="자원 단가표"></div>
+<button type="submit" class="primary" id="savePrices">단가 저장</button>
+</form></section>
+</div></div><details class="panel" id="manual"><summary>객체 선택으로 품목 추가</summary>
+<form id="countForm">
+<fieldset class="method-options"><legend>산출 방법</legend>
+<label><input type="radio" name="method" value="count" checked>객체 개수</label>
+<label><input type="radio" name="method" value="area">실측 직사각형 면적</label>
+<label><input type="radio" name="method" value="boundary">닫힌 경계 면적</label>
+<label><input type="radio" name="method" value="length">직선 길이</label>
+</fieldset>
+<p id="methodHelp"></p>
+<div class="manual-grid"><div>
+<label>객체 검색<input id="query" type="search" placeholder="객체 번호, 레이어, 블록 이름, 문자"></label>
+<p id="searchHint" role="status"></p><div id="results" class="results"></div>
+<div class="picks"><h3>선택한 객체</h3><p id="pickCount" role="status"></p><div id="picks" class="actions"></div></div>
+</div><section aria-labelledby="previewTitle">
+<div class="view-head"><h3 id="previewTitle">도면 위치 미리보기</h3><button id="previewMode" type="button">전체 보기</button></div>
+<label>강조할 객체<select id="previewHandle" aria-controls="countCad"></select></label>
+<canvas id="countCad" role="img" aria-describedby="previewLegend" aria-label="품목에 추가할 객체의 도면 위치"></canvas>
+<p class="caption" id="previewLegend" role="status"></p>
+</section></div>
+<div class="manual-fields">
+<label>품목명<input id="countItem" required maxlength="500"></label><label>산출 범위<input id="countScope" list="scopeChoices" required maxlength="500" placeholder="도면명, 층 또는 설치 위치"></label><label>규격 (선택)<input id="countSpec" maxlength="500"></label>
+</div>
+<fieldset id="areaFields" class="area-fields" hidden disabled><legend>실측 치수</legend>
+<div class="field-grid">
+<label>폭 (mm)<input id="widthMm" type="number" inputmode="decimal" step="0.000001" min="0.000001" max="9999999999.999998" required></label>
+<label>길이 (mm)<input id="lengthMm" type="number" inputmode="decimal" step="0.000001" min="0.000001" max="9999999999.999998" required></label>
+<label>같은 규격의 수량 (개)<input id="areaCount" type="number" inputmode="numeric" min="1" max="1000000" step="1" required></label>
+</div>
+<label class="plane-check"><input id="planeConfirmed" type="checkbox" required>부재의 실제 면에서 폭과 길이를 확인했습니다.</label>
+<p id="areaTotal" role="status"></p>
+</fieldset>
+<fieldset id="lengthFields" class="area-fields" hidden disabled><legend id="modelMeasureTitle">모형 공간 길이 확인</legend>
+<div class="field-grid">
+<label>확인한 도면 뷰<input id="lengthView" list="scopeChoices" required maxlength="500" placeholder="예: 2층 철골 평면도"></label>
+<label>확인한 도면 단위<select id="drawingUnit" aria-describedby="drawingUnitHint" required>
+<option value="">단위 선택</option><option value="mm">밀리미터 (mm)</option><option value="cm">센티미터 (cm)</option><option value="m">미터 (m)</option><option value="in">인치 (in)</option><option value="ft">피트 (ft)</option>
+</select></label>
+</div><p class="caption" id="drawingUnitHint"></p>
+<label class="plane-check"><input id="lengthConfirmed" type="checkbox" required><span id="modelMeasureConfirmation">선택한 선들이 이 뷰에서 실제 부재 길이를 나타내며, 원본 모형 공간의 단위를 확인했습니다.</span></label>
+<p id="lengthTotal" role="status"></p>
+</fieldset>
+<button class="primary" id="addCount" type="submit">산출 품목에 추가</button><p id="manualFeedback" role="status"></p></form></details>
+<datalist id="scopeChoices"></datalist>
+</section></main>
+</body></html>
