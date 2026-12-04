@@ -9,7 +9,7 @@ document.addEventListener("DOMContentLoaded", () => {
     <div class="section-head"><h2 id="workFolderTitle">작업 폴더 선택</h2><button id="workFolderCancel" type="button">닫기</button></div>
     <p>새 도면과 승인 기록을 이 폴더에 저장합니다. 폴더를 바꾸면 해당 현장의 최근 도면을 엽니다.</p>
     <label for="workFolderInput">작업 폴더 전체 경로</label>
-    <input id="workFolderInput" type="text" required autocomplete="off">
+    <input id="workFolderInput" type="text" required autofocus autocomplete="off">
     <div class="actions"><button id="workFolderBrowse" type="button">폴더 찾아보기</button><button id="workFolderDefault" type="button">기본 위치 사용</button></div>
     <p id="workFolderFeedback" role="status"></p><button id="workFolderApply" class="primary" type="submit">이 폴더 사용</button>
   </form>`;
@@ -29,11 +29,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const get = id => document.getElementById(id);
   let workspace;
   async function openWorkspace() {
+    const input = get("workFolderInput");
+    const initialPath = workspace?.path || "";
+    input.value = initialPath;
     if (!dialog.open) dialog.showModal();
     get("workFolderFeedback").textContent = "";
     try {
       workspace = await (await request("/api/local-workspace")).json();
-      get("workFolderInput").value = workspace.path;
+      if (input.value === initialPath) input.value = workspace.path;
       get("workFolderFeedback").textContent = workspace.error;
     } catch (error) {
       get("workFolderFeedback").textContent = error.message;

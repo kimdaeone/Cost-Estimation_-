@@ -172,14 +172,26 @@ button.primary:disabled { color:var(--dim); background:var(--rule3); border-colo
 @media(max-width:1120px){.export-box #exportHelp{display:block}.header{height:auto;min-height:56px;flex-wrap:wrap;gap:4px 12px}.header .work{min-height:44px}.header .theme-switch{margin-left:auto}.header .export-box{order:1;width:100%;margin:0 0 8px}.header .export-box .actions{justify-content:flex-start}.header .export-box{text-align:left}}
 @media(max-width:520px){.header{padding:4px 8px}.header .work{display:none}.header .export-box{display:flex;flex-wrap:wrap;gap:4px}.header .export-box #exportHelp{order:1}}
 
-/* Review a quantity beside its drawing. Keep secondary tools in normal flow. */
-.header:has(#tools) { height:auto; min-height:56px; align-items:start; flex-wrap:nowrap; }
-.header .brand,.header .work { min-height:56px; align-items:center; }
-#tools { margin-left:auto; text-align:right; min-width:0; }
-#tools summary,#scopeEditor summary,.pending-items summary { cursor:pointer; min-height:44px; padding:8px 4px; }
-#tools summary { padding-block:14px; }
-.tool-body { padding-bottom:10px; display:grid; gap:8px; justify-items:end; }
-.header .tool-body .export-box { display:block; width:auto; margin:0; }
+.header:has(#tools) { height:var(--nav-h); min-height:var(--nav-h); padding-block:0; align-items:center; flex-wrap:nowrap; }
+.header .brand,.header .work { align-items:center; }
+#tools { position:relative; margin-inline-start:auto; }
+#scopeEditor summary,.pending-items summary { cursor:pointer; min-height:44px; padding:8px 4px; }
+#tools > summary { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 12px; border-radius:var(--r); cursor:pointer; list-style:none; }
+#tools > summary::-webkit-details-marker { display:none; }
+#tools > summary::after { content:""; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+#tools[open] > summary { background:var(--selbg); color:var(--acct); }
+#tools[open] > summary::after { transform:translateY(2px) rotate(225deg); }
+.tool-body { position:absolute; z-index:10; inset-inline-end:0; top:calc(100% + 4px); display:grid; gap:4px; width:min(19rem,calc(100vw - 48px)); max-height:calc(100dvh - 88px); overflow:auto; padding:8px; text-align:start; border:1px solid var(--rule2); border-radius:var(--r-lg); background:var(--sheet); box-shadow:0 5px 18px rgb(0 0 0 / 14%); }
+.header .tool-body .export-box { display:block; width:auto; margin:0; text-align:start; }
+.header .tool-body .actions { display:grid; gap:4px; }
+.tool-body > button,.tool-body .actions button,.tool-body a { display:flex; align-items:center; min-height:44px; padding:8px 12px; border:0; border-radius:var(--r); background:transparent; color:var(--ink); font:inherit; text-align:start; text-decoration:none; overflow-wrap:anywhere; }
+.tool-body :is(button:not(:disabled),a):hover { background:var(--selbg); color:var(--acct); }
+.tool-body .actions button:disabled { color:var(--dim); }
+.tool-body > details > summary { min-height:44px; padding:8px 12px; cursor:pointer; }
+.tool-body > details ul { margin:0; padding:0 8px 4px; list-style:none; }
+.tool-body > details li + li { border-top:1px solid var(--rule3); }
+.header .tool-body .theme-switch { justify-self:start; margin:0 0 4px 8px; }
+.theme-setting-label { margin:6px 0 0; padding:8px 8px 2px; border-top:1px solid var(--rule); color:var(--dim); font-size:.85rem; }
 .workspace-head { margin:10px 0 0; gap:8px; }
 #drawing { overflow-wrap:anywhere; min-width:0; }
 .review-layout { grid-template-columns:minmax(220px,24%) minmax(0,1fr); }
@@ -199,10 +211,6 @@ button.primary:disabled { color:var(--dim); background:var(--rule3); border-colo
   #cad { height:210px; }
   .workspace-head { flex-wrap:nowrap; }
   #drawing { font-size:1rem; }
-  .header:has(#tools[open]) { flex-wrap:wrap; }
-  #tools[open] { width:100%; }
-  .header .tool-body .export-box { text-align:right; }
-  .tool-body .actions { justify-content:flex-end; }
 }
 
 .review-layout { grid-template-columns:repeat(2,minmax(0,1fr)); }

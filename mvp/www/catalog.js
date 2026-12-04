@@ -50,6 +50,8 @@ function renderOffers(body, resource, index, invalidate) {
       if (resource.selectedOffer === position) resource.selectedOffer = 0;
       else if (resource.selectedOffer > position) resource.selectedOffer--;
       renderResources(); estimateControls();
+      const remaining = el("priceRows").querySelectorAll(`input[name="offer-${index}"]`);
+      remaining[Math.min(position, remaining.length - 1)].focus();
     }));
     group.append(line);
   });
@@ -59,6 +61,8 @@ function renderOffers(body, resource, index, invalidate) {
   if (resource.offers.length < 12) group.append(catalogButton("비교 견적 추가", () => {
     resource.offers.push({source:"",date:"",delivery:"",amount:null,quantity:1});
     renderResources(); estimateControls();
+    const radios = el("priceRows").querySelectorAll(`input[name="offer-${index}"]`);
+    radios[radios.length - 1].closest(".offer-line").querySelector(".resource-offer-source").focus();
   }));
   cell.append(group);
 }

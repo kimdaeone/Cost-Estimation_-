@@ -264,7 +264,12 @@ function renderResources() {
     name.oninput = () => { resource.name = name.value; invalidate(); priceLabel(); };
     unit.oninput = () => { resource.unit = unit.value; invalidate(); priceLabel(); };
     usage.oninput = () => { resource.usage = usage.valueAsNumber; invalidate(); };
-    mode.onchange = () => { resource.priceMode = mode.value; renderResources(); estimateControls(); };
+    mode.onchange = () => {
+      resource.priceMode = mode.value;
+      renderResources();
+      estimateControls();
+      prices.querySelectorAll(".resource-price-mode")[index].focus();
+    };
     price.oninput = () => {
       resource.unitPrice = price.valueAsNumber;
       invalidate();

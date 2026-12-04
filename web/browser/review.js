@@ -3,7 +3,10 @@ import { measure, quantityText, suggestedUnit } from "./measure.js";
 import { approvedWorkbook } from "./workbook.js";
 
 const el = id => document.getElementById(id);
-const message = text => { el("status").textContent = text; };
+function message(text, error = false) {
+  el("feedback").classList.toggle("error", error);
+  el("status").textContent = text;
+}
 const canvas = el("cad");
 const ctx = canvas.getContext("2d");
 const form = el("measure");
@@ -50,7 +53,7 @@ async function storage(mode, value, digest) {
 }
 
 function storageFailure() {
-  message("브라우저에 저장할 수 없습니다. 프로젝트 백업으로 현재 검토 상태를 저장하세요.");
+  message("브라우저에 저장할 수 없습니다. 도구에서 프로젝트 백업을 선택하세요.", true);
 }
 
 async function persist(text) {
@@ -215,14 +218,24 @@ function renderObjects() {
 
 function renderSelection() {
   el("selection").textContent = "선택 " + selection.size.toLocaleString() + "개";
+  el("clear").disabled = !selection.size;
   for (const checkbox of el("objects").querySelectorAll("input")) checkbox.checked = selection.has(checkbox.value);
   draw();
 }
 
 function toggle(handle) {
+  detachRow();
   if (selection.has(handle)) selection.delete(handle);
   else selection.add(handle);
   renderSelection();
+}
+
+// Manual selection and an approved row must never point at different evidence.
+function detachRow() {
+  if (!selectedRow) return;
+  selectedRow = undefined;
+  el("rows").querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+  renderEvidence();
 }
 
 const statusText = { approved: "승인", proposed: "제안", rejected: "반려" };
@@ -292,6 +305,7 @@ function renderRows() {
   el("row-count").textContent = `승인 ${approved}개 / 전체 ${project.rows.length}개`;
   el("emptyQuantity").hidden = project.rows.length > 0;
   el("export").disabled = approved === 0;
+  el("export-help").hidden = approved > 0;
   renderEvidence();
 }
 
@@ -307,7 +321,7 @@ function setApproval(approved) {
 el("approve").onclick = () => setApproval(true);
 el("undo").onclick = () => setApproval(false);
 
-function openProject(candidate) {
+function openProject(candidate, focusTitle = true) {
   project = candidate;
   selectedRow = undefined;
   el("welcome").hidden = el("upload").hidden = true;
@@ -335,6 +349,7 @@ function openProject(candidate) {
   if (warnings.length > 200) el("warnings").append(make("li", "전체 판독 알림은 프로젝트 백업에서 확인할 수 있습니다."));
   form.reset();
   el("measure-error").textContent = "";
+  el("measure-result").textContent = "";
   el("search").value = "";
   el("dimensions").hidden = true;
   el("project").hidden = false;
@@ -345,6 +360,7 @@ function openProject(candidate) {
   renderSelection();
   renderRows();
   selectRow(project.rows[0], false);
+  if (focusTitle) el("source").focus();
 }
 
 function overlap(row, prior) {
@@ -366,6 +382,7 @@ form.addEventListener("submit", async event => {
   if (submit.disabled) return;
   submit.disabled = true;
   el("measure-error").textContent = "";
+  el("measure-result").textContent = "";
   try {
     if (!item || !scope) throw new Error("품목과 도면 위치를 입력하세요.");
     const result = await measure(handles.map(handle => drawn.get(handle)), field("method").value,
@@ -376,6 +393,7 @@ form.addEventListener("submit", async event => {
     project.rows.push(row);
     renderRows();
     selectRow(row, false);
+    el("measure-result").textContent = `${item} · ${quantityText(row.quantity)} ${row.unit} 제안을 추가했습니다.`;
     void persist("물량 제안을 추가했습니다.");
   } catch (error) {
     if (owner === project) el("measure-error").textContent = error.message;
@@ -394,6 +412,7 @@ el("objects").addEventListener("change", event => {
 });
 el("search").addEventListener("input", renderObjects);
 el("clear").addEventListener("click", () => {
+  detachRow();
   selection.clear();
   renderSelection();
 });
@@ -413,6 +432,12 @@ function openManual() {
 }
 el("startManual").onclick = openManual;
 el("jumpManual").onclick = event => { event.preventDefault(); openManual(); };
+el("jumpRows").onclick = event => {
+  event.preventDefault();
+  setMapOnly(false);
+  el("quantityList").focus();
+  el("quantityList").scrollIntoView({block:"start"});
+};
 el("choose").onclick = el("replace").onclick = () => el("drawing").click();
 el("restore-button").onclick = () => el("restore").click();
 function zoom(factor) {
@@ -490,7 +515,7 @@ el("drawing").addEventListener("change", async event => {
   event.target.value = "";
   if (!file) return;
   if (!/\.dwg$/i.test(file.name)) {
-    message("DWG 파일을 선택하세요.");
+    message("DWG 파일을 선택하세요.", true);
     return;
   }
   const request = ++operation;
@@ -515,7 +540,7 @@ el("drawing").addEventListener("change", async event => {
     openProject(validate({ version: 1, drawing, rows }));
     void persist("도면을 열었습니다.");
   } catch (error) {
-    if (request === operation) message("도면을 읽을 수 없습니다. " + error.message + " 시작 페이지에서 Windows 실행기를 열 수 있습니다.");
+    if (request === operation) message("도면을 읽을 수 없습니다. " + error.message + " 다른 DWG를 선택하거나 도구에서 Windows 실행기를 다운로드하세요.", true);
   } finally {
     if (request === operation) busy(false);
   }
@@ -551,7 +576,7 @@ el("restore").addEventListener("change", async event => {
     openProject(restored);
     void persist("백업에서 검토 상태를 복원했습니다.");
   } catch (error) {
-    if (request === operation) message("백업을 복원할 수 없습니다. " + error.message);
+    if (request === operation) message("백업을 복원할 수 없습니다. " + error.message, true);
   }
 });
 el("export").addEventListener("click", () => {
@@ -562,9 +587,9 @@ el("export").addEventListener("click", () => {
 try {
   const saved = await storage("readonly");
   if (saved && operation === 0) {
-    openProject(validate(saved));
+    openProject(validate(saved), false);
     void persist("이 브라우저에 저장한 검토를 복원했습니다.");
   }
 } catch {
-  if (operation === 0) message("저장된 검토를 읽을 수 없습니다. DWG 또는 프로젝트 백업을 열 수 있습니다.");
+  if (operation === 0) message("저장된 검토를 읽을 수 없습니다. DWG 또는 프로젝트 백업을 열 수 있습니다.", true);
 }

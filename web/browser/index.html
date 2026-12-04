@@ -12,7 +12,7 @@
 <header class="bar"><div class="shell header"><span class="brand"><i aria-hidden="true"></i>도면 적산</span><span class="work" aria-current="page">물량 검토</span><details id="tools"><summary>도구</summary><div class="tool-body">
 <div class="actions"><button id="backup" disabled>프로젝트 백업</button><button id="restore-button">백업 복원</button></div>
 <a class="launcher-link" href="https://github.com/kimdaeone/Cost-Estimation_-/releases/latest/download/TakeoffLauncher.exe">Windows 실행기 다운로드</a>
-<div class="theme-switch" role="group" aria-label="화면 테마"><button type="button" data-theme-set="light">밝게</button><button type="button" data-theme-set="dark">어둡게</button><button type="button" data-theme-set="auto">자동</button></div></div></details></div></header>
+<p class="theme-setting-label" id="themeLabel">화면 테마</p><div class="theme-switch" role="group" aria-labelledby="themeLabel"><button type="button" data-theme-set="light">밝게</button><button type="button" data-theme-set="dark">어둡게</button><button type="button" data-theme-set="auto">자동</button></div></div></details></div></header>
 <main id="main" class="shell" tabindex="-1">
 <section id="welcome" aria-labelledby="startTitle">
 <h1 id="startTitle">도면 물량 산출</h1><p id="intro">도면에서 산출한 수량을 확인하고, 승인한 품목을 엑셀로 저장하세요.</p>
@@ -29,9 +29,9 @@
 <input type="file" accept=".dwg" id="drawing" aria-label="원본 DWG 파일" hidden>
 <input type="file" accept=".json,application/json" id="restore" aria-label="프로젝트 백업 파일" hidden>
 <div id="project" hidden><section id="workspace" aria-label="도면 검토">
-<div class="workspace-head"><h1 id="source"></h1><button id="replace">다른 도면 열기</button></div>
+<div class="workspace-head"><h1 id="source" tabindex="-1"></h1><button id="replace">다른 도면 열기</button></div>
 <details id="notices" class="notice" hidden><summary id="notice-heading"></summary><ul id="warnings"></ul></details>
-<nav class="review-nav" aria-label="물량 검토 바로가기"><a href="#quantityList">산출 품목</a><a href="#manual" id="jumpManual">수동 산출</a><button id="export" disabled>승인 물량 엑셀 저장</button></nav>
+<nav class="review-nav" aria-label="물량 검토 바로가기"><a href="#quantityList" id="jumpRows">산출 품목</a><a href="#manual" id="jumpManual">수동 산출</a><span id="export-help" class="caption">품목을 승인하면 저장할 수 있습니다.</span><button id="export" aria-describedby="export-help" disabled>승인 물량 엑셀 저장</button></nav>
 <div class="review-layout">
 <section class="panel map-pane" aria-label="도면 탐색"><div class="view-head"><h2 id="viewer-title">도면</h2><button id="layoutMode" aria-pressed="false">도면 전체 화면</button></div>
 <canvas id="cad" tabindex="0" role="img" aria-label="도면 탐색" aria-describedby="metadata mapHelp"></canvas>
@@ -52,5 +52,5 @@
 <label>산출 방법 <select name="method"><option value="count">객체 개수</option><option value="length">직선 길이</option><option value="area">닫힌 경계 면적</option></select></label>
 <div id="dimensions" hidden><label>확인한 도면 단위 <select name="unit"><option value="">선택</option><option>mm</option><option>cm</option><option>m</option><option>in</option><option>ft</option></select></label>
 <label class="plane-check"><input type="checkbox" name="confirmed">선택한 근거가 도면에서 실제 길이 또는 면적을 나타냅니다.</label></div>
-<div class="actions"><button type="submit" class="primary">물량 제안 추가</button></div><p id="measure-error" role="alert"></p></div></div></form></details>
+<div class="actions"><button type="submit" class="primary">물량 제안 추가</button></div><p id="measure-error" role="alert"></p><p id="measure-result" role="status"></p></div></div></form></details>
 </section></div></main></body></html>
