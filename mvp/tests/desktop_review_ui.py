@@ -119,7 +119,8 @@ def run(edition):
     with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
         for width in (1440, 390):
             with tempfile.TemporaryDirectory(prefix="takeoff-desktop-ui-") as folder:
-                temp = Path(folder)
+                # Windows can return a short TEMP alias. The app displays its resolved path.
+                temp = Path(folder).resolve()
                 state = temp / "state"
                 proc = subprocess.Popen([edition / "TakeoffApp.exe", "--no-browser", "--port", "0",
                                          "--data-dir", state])
