@@ -38,7 +38,11 @@ def serve(directory=ROOT / "web"):
         def log_message(self, *_):
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=directory)) as server:
+    class StaticServer(ThreadingHTTPServer):
+        # Chromium opens multiple connections for the scripts, fonts and WASM assemblies.
+        request_queue_size = 128
+
+    with StaticServer(("127.0.0.1", 0), partial(Handler, directory=directory)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -216,6 +220,7 @@ def tools_layout(page, screen, channel, screenshots):
     panel = page.locator("#tools .tool-body")
     header = page.locator(".header")
     results = []
+    expect(header).to_have_css("min-height", "56px")
     # 1152 × 720 CSS pixels gives the layout viewport of a 1440 × 900 window at 125%.
     for width, height in ((1440, 900), (1152, 720), (768, 1024), (390, 844), (320, 568), (667, 320)):
         page.set_viewport_size({"width": width, "height": height})

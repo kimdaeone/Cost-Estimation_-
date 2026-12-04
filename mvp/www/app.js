@@ -573,15 +573,19 @@ el("file").onchange = () => {
     message(""); el("drawing").tabIndex=-1;el("drawing").focus();
   },"도면을 읽고 산출 근거를 찾고 있습니다.");
 };
-function review(status) {
+async function review(status) {
   const row = selectedRow();
   if (!row) return;
-  run(async()=>{
+  const trigger = document.activeElement;
+  let saved = false;
+  await run(async()=>{
     const res = await request(endpoint("/review"),{method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify({rowId:row.id,status})});
     show(await res.json()); message(row.item+" 품목을 "+labels[status]+" 상태로 저장했습니다.");
-    const focus = status === "proposed" ? "approve" : "undo";
-    requestAnimationFrame(()=>el(focus).focus());
+    saved = true;
   },"검토 결과를 저장하고 있습니다.");
+  if (saved && (document.activeElement === trigger || document.activeElement === document.body)) {
+    el(status === "proposed" ? "approve" : "undo").focus();
+  }
 }
 el("approve").onclick = ()=>review("approved");
 el("reject").onclick = ()=>review("rejected");
