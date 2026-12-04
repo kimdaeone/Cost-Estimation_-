@@ -60,6 +60,10 @@ jobs:
           $process = Start-Process -FilePath (Join-Path $app 'TakeoffApp.exe') -ArgumentList '--probe' -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw 'Packaged engine probe failed.' }
           python mvp/tests/packaged_drawing.py $app
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install playwright
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python mvp/tests/desktop_review_ui.py $app
       - name: Publish tested release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}

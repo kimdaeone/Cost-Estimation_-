@@ -102,6 +102,16 @@ def audit(page, base, temp, mobile):
     page.reload()
     expect(page.locator("#state")).to_contain_text("승인")
     check_layout(page)
+    # A user may leave the review controls while the save is still in flight.
+    pending = []
+    page.route("**/review", lambda route: pending.append(route))
+    with page.expect_request(lambda req: req.method == "PUT" and req.url.endswith("/review")):
+        page.locator("#undo").click()
+    page.locator("#quantityTab").focus()
+    pending[0].continue_()
+    expect(page.locator("#state")).to_contain_text("제안")
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    expect(page.locator("#quantityTab")).to_be_focused()
     print(f"Passed {'mobile' if mobile else 'desktop'} review, workspace, pricing and Excel")
 
 
