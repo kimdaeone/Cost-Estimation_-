@@ -1,61 +1,56 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
-<title>도면 검토 · 건축 적산</title>
-<link rel="stylesheet" href="../style.css">
-<link rel="stylesheet" href="review.css">
-<script type="module" src="review.js"></script>
+<title>도면 적산 · 물량 검토</title>
+<script src="../shared/theme.js"></script><link rel="stylesheet" href="../shared/style.css"><link rel="stylesheet" href="./review.css">
+<script type="module" src="./review.js"></script>
 </head>
 <body>
-<header><div class="frame"><a href="../">건축 적산</a><span>도면 검토</span></div></header>
-<main class="frame">
-  <div class="heading"><h1>도면 검토</h1><p>도면은 이 브라우저에서 읽고 검토 상태는 이 기기에 저장합니다.</p></div>
-  <div class="actions">
-    <label class="control">DWG 열기<input id="drawing" type="file" accept=".dwg"></label>
-    <button id="cancel" hidden>판독 취소</button>
-    <button id="backup" disabled>프로젝트 백업</button>
-    <label class="control">백업 복원<input id="restore" type="file" accept=".json,application/json"></label>
-    <button id="export" disabled>승인 물량 엑셀</button>
-  </div>
-  <p id="status" role="status" aria-live="polite"></p>
-  <div id="project" hidden>
-    <div class="project-heading"><h2 id="source"></h2><p id="metadata"></p></div>
-    <details id="notices" hidden><summary id="notice-heading"></summary><ul id="warnings"></ul></details>
-    <div class="review-grid">
-      <section aria-labelledby="viewer-title">
-        <div class="viewer-heading"><h2 id="viewer-title">도면 근거</h2><div class="actions"><button id="zoom-out" aria-label="축소">−</button><button id="zoom-in" aria-label="확대">+</button><button id="fit">전체 보기</button></div></div>
-        <canvas id="viewer" aria-label="도면 미리보기. 객체 목록에서도 근거를 선택할 수 있습니다."></canvas>
-        <div class="actions objects-heading"><label>객체 검색 <input id="search" type="search" placeholder="핸들, 레이어, 객체 유형"></label><button id="clear">선택 해제</button></div>
-        <p id="selection" aria-live="polite"></p>
-        <ul id="objects" aria-label="표시된 도면 객체"></ul>
-      </section>
-      <section aria-labelledby="measure-title">
-        <h2 id="measure-title">물량 제안</h2>
-        <form id="measure">
-          <label>품목 <input name="item" required maxlength="200"></label>
-          <label>규격 <input name="spec" maxlength="200"></label>
-          <label>도면 위치 / 측정면 <input name="scope" required maxlength="500"></label>
-          <label>산출 방법 <select name="method"><option value="count">객체 개수</option><option value="length">직선 길이</option><option value="area">닫힌 경계 면적</option></select></label>
-          <div id="dimensions" hidden>
-            <label>확인한 도면 단위 <select name="unit"><option value="">선택</option><option>mm</option><option>cm</option><option>m</option><option>in</option><option>ft</option></select></label>
-            <label class="check"><input type="checkbox" name="confirmed">선택한 근거가 도면에서 실제 길이 또는 면적을 나타냅니다.</label>
-          </div>
-          <button type="submit">물량 제안 추가</button>
-          <p id="measure-error" role="alert"></p>
-        </form>
-      </section>
-    </div>
-    <section aria-labelledby="rows-title">
-      <h2 id="rows-title">수량 검토</h2>
-      <p id="row-count"></p>
-      <div class="table-wrap">
-        <table><thead><tr><th>품목 / 위치</th><th>수량</th><th>산식 / 근거</th><th>검토 상태</th></tr></thead><tbody id="rows"></tbody></table>
-      </div>
-    </section>
-  </div>
-</main>
-</body>
-</html>
+<a class="skip" href="#main">본문으로 이동</a>
+<header class="bar"><div class="shell header"><span class="brand"><i aria-hidden="true"></i>도면 적산</span><span class="work" aria-current="page">물량 검토</span><details id="tools"><summary>도구</summary><div class="tool-body">
+<div class="actions"><button id="backup" disabled>프로젝트 백업</button><button id="restore-button">백업 복원</button></div>
+<a class="launcher-link" href="https://github.com/kimdaeone/Cost-Estimation_-/releases/latest/download/TakeoffLauncher.exe">Windows 실행기 다운로드</a>
+<div class="theme-switch" role="group" aria-label="화면 테마"><button type="button" data-theme-set="light">밝게</button><button type="button" data-theme-set="dark">어둡게</button><button type="button" data-theme-set="auto">자동</button></div></div></details></div></header>
+<main id="main" class="shell" tabindex="-1">
+<section id="welcome" aria-labelledby="startTitle">
+<h1 id="startTitle">도면 물량 산출</h1><p id="intro">도면에서 산출한 수량을 확인하고, 승인한 품목을 엑셀로 저장하세요.</p>
+<ol class="workflow" aria-label="적산 순서">
+<li aria-current="step"><b>도면 열기</b><small>원본 DWG</small></li><li><b>물량 검토</b><small>도면 위치와 산식 확인</small></li><li><b>승인 물량 저장</b><small>엑셀 파일</small></li>
+</ol></section>
+<div id="feedback"><span id="status" role="status" aria-live="polite"></span><button id="cancel" hidden>판독 취소</button></div>
+<section id="upload" class="panel" aria-labelledby="uploadTitle">
+<h2 id="uploadTitle">어떤 도면을 검토할까요?</h2><p>이 컴퓨터에서 물량을 산출할 DWG 파일을 선택하세요.</p>
+<button id="choose" class="primary" type="button">DWG 선택</button>
+<p class="file-limit">원본 DWG · 브라우저에서 처리</p>
+<a class="launcher-link" href="https://github.com/kimdaeone/Cost-Estimation_-/releases/latest/download/TakeoffLauncher.exe">Windows 실행기 다운로드</a>
+</section>
+<input type="file" accept=".dwg" id="drawing" aria-label="원본 DWG 파일" hidden>
+<input type="file" accept=".json,application/json" id="restore" aria-label="프로젝트 백업 파일" hidden>
+<div id="project" hidden><section id="workspace" aria-label="도면 검토">
+<div class="workspace-head"><h1 id="source"></h1><button id="replace">다른 도면 열기</button></div>
+<details id="notices" class="notice" hidden><summary id="notice-heading"></summary><ul id="warnings"></ul></details>
+<nav class="review-nav" aria-label="물량 검토 바로가기"><a href="#quantityList">산출 품목</a><a href="#manual" id="jumpManual">수동 산출</a><button id="export" disabled>승인 물량 엑셀 저장</button></nav>
+<div class="review-layout">
+<section class="panel map-pane" aria-label="도면 탐색"><div class="view-head"><h2 id="viewer-title">도면</h2><button id="layoutMode" aria-pressed="false">도면 전체 화면</button></div>
+<canvas id="cad" tabindex="0" role="img" aria-label="도면 탐색" aria-describedby="metadata mapHelp"></canvas>
+<div class="actions map-tools"><button id="zoom-out" aria-label="축소">−</button><button id="zoom-in" aria-label="확대">＋</button><button id="fit">도면 맞춤</button><button id="viewMode" disabled>품목 위치</button></div>
+<p class="caption" id="metadata"></p><p class="caption" id="mapHelp">드래그·방향키로 이동하고 휠로 확대하거나 축소하세요.</p></section>
+<div class="ledger"><div id="quantityPanel">
+<section class="panel quantity-sheet" aria-labelledby="quantityList"><div class="section-head"><h2 id="quantityList" tabindex="-1">물량산출 총괄표</h2><span id="row-count"></span></div>
+<div class="quantity-columns" aria-hidden="true"><span>품목 · 규격 / 위치 · 산출 방식</span><span>수량</span><span>단위</span><span>상태</span></div>
+<div id="rows" class="rows"></div><div id="emptyQuantity" hidden><h3>자동 산출 후보 0건</h3><p>도면에서 근거 객체를 선택해 수량을 산출하세요.</p><button type="button" id="startManual" class="primary">도면에서 직접 산출</button></div></section>
+<section id="evidence" class="panel" hidden aria-label="선택한 품목"><div class="section-head"><h2><span id="item"></span> <strong id="quantity"></strong></h2><span id="state" class="tag"></span></div>
+<div class="detail"><h3>산출 근거</h3><dl id="facts"></dl><details id="objectDetails"><summary>근거 객체 번호</summary><p id="objectFacts"></p></details></div>
+<div class="actions" id="review"><button id="approve" class="primary">승인</button><button id="undo" hidden>승인 취소</button></div></section>
+</div></div></div>
+<details id="manual" class="panel"><summary>수동 산출</summary>
+<form id="measure"><div class="manual-grid"><div><label for="search">근거 객체 찾기</label><input id="search" type="search" placeholder="핸들, 레이어, 객체 유형">
+<div class="actions"><p class="caption" id="selection" aria-live="polite"></p><button id="clear" type="button">선택 해제</button></div><ul class="results" id="objects" aria-label="표시된 도면 객체"></ul></div>
+<div class="estimate-fields"><label>품목 <input name="item" required maxlength="200"></label><label>규격 <input name="spec" maxlength="200"></label><label>도면 위치 / 측정면 <input name="scope" required maxlength="500"></label>
+<label>산출 방법 <select name="method"><option value="count">객체 개수</option><option value="length">직선 길이</option><option value="area">닫힌 경계 면적</option></select></label>
+<div id="dimensions" hidden><label>확인한 도면 단위 <select name="unit"><option value="">선택</option><option>mm</option><option>cm</option><option>m</option><option>in</option><option>ft</option></select></label>
+<label class="plane-check"><input type="checkbox" name="confirmed">선택한 근거가 도면에서 실제 길이 또는 면적을 나타냅니다.</label></div>
+<div class="actions"><button type="submit" class="primary">물량 제안 추가</button></div><p id="measure-error" role="alert"></p></div></div></form></details>
+</section></div></main></body></html>

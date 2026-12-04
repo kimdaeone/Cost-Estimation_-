@@ -226,10 +226,10 @@ def proposals(page, rectangle):
             page.locator(f'#objects input[value="{rectangle[-1]}"]').uncheck()
             form.locator('button[type="submit"]').click()
             expect(page.locator("#measure-error")).not_to_be_empty()
-            expect(page.locator("#rows tr").filter(has_text=item)).to_have_count(0)
+            expect(page.locator("#rows .row").filter(has_text=item)).to_have_count(0)
             page.locator(f'#objects input[value="{rectangle[-1]}"]').check()
         form.locator('button[type="submit"]').click()
-        expect(page.locator("#rows tr").filter(has_text=item)).to_have_count(1, timeout=30000)
+        expect(page.locator("#rows .row").filter(has_text=item)).to_have_count(1, timeout=30000)
     return scope, methods
 
 
@@ -301,7 +301,7 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
 
         context.route("**/*", inspect_request)
         page = context.new_page()
-        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("pageerror", lambda error: errors.append(error.stack or str(error)))
         page.set_default_timeout(15000)
         page.goto(review_url)
         if engine_only:
@@ -316,16 +316,40 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
                 "large": {"entities": len(parsed_large["entities"]), **desktop_large,
                           "browser_extract_ms": large_ms},
             }
-        expect(page.locator("#export")).to_be_disabled()
+        expect(page.locator("#choose")).to_be_visible()
+        expect(page.locator(".workflow li")).to_have_count(3)
+        expect(page.locator("#project")).to_be_hidden()
+        await_fonts = page.evaluate("""async () => {
+            await document.fonts.ready;
+            return document.fonts.check('700 17px Pretendard');
+        }""")
+        assert await_fonts, "The product typeface did not load"
+        page.locator("#tools > summary").click()
+        for mode in ("dark", "light"):
+            page.locator(f'[data-theme-set="{mode}"]').click()
+            expect(page.locator("html")).to_have_attribute("data-theme", mode)
+        page.locator("#tools > summary").click()
         start = perf_counter()
         page.locator("#drawing").set_input_files(fixture)
         expect(page.locator("#source")).to_have_text(fixture.name, timeout=120000)
         expect(page.locator("#rows")).to_contain_text("시험 철거", timeout=30000)
         initial_open_ms = milliseconds(start)
+        canvas = page.locator("#cad")
+        ledger = page.locator(".quantity-sheet")
+        left, right = canvas.bounding_box(), ledger.bounding_box()
+        assert left and right and left["x"] + left["width"] <= right["x"], "Expected drawing beside ledger"
+        page.locator("#layoutMode").click()
+        expect(page.locator("#layoutMode")).to_have_attribute("aria-pressed", "true")
+        page.locator("#layoutMode").click()
+        expect(ledger).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 720})
         expect(page.locator("#export")).to_be_disabled()
         assert page.locator("#objects input").count() == len(parsed["entities"])
-        row = page.locator("#rows tr").filter(has_text="시험 철거")
-        row.get_by_role("button", name="근거 보기").click()
+        row = page.locator("#rows .row").filter(has_text="시험 철거")
+        row.click()
+        page.locator("#jumpManual").click()
         expect(page.locator("#objects input:checked")).to_have_count(1)
         page.locator("#clear").click()
         scope, methods = proposals(page, rectangle)
@@ -333,12 +357,14 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
         # Approvals and file generation continue after connectivity is removed.
         context.set_offline(True)
         for item in ("시험 철거", "선형 길이", "=1+1"):
-            row = page.locator("#rows tr").filter(has_text=item)
-            row.get_by_role("button", name="승인", exact=True).click()
-            expect(row.get_by_role("button", name="승인 취소")).to_be_visible()
+            row = page.locator("#rows .row").filter(has_text=item)
+            row.click()
+            page.locator("#approve").click()
+            expect(row.locator('.tag[data-status="approved"]')).to_be_visible()
         xlsx = export(page, temp / f"{channel}.xlsx", "#export")
         browser_rows = excel_rows(xlsx)
         workbook_differences = compare_desktop_workbook(store, fixture, rectangle, scope, methods, browser_rows)
+        page.locator("#tools > summary").click()
         backup = export(page, temp / f"{channel}.json", "#backup")
         snapshot = json.loads(backup.read_bytes())
         assert snapshot["drawing"]["source"]["sha256"].lower() == parsed["source"]["sha256"].lower()
@@ -347,14 +373,14 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
 
         page.reload()
         expect(page.locator("#source")).to_have_text(fixture.name)
-        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        expect(page.locator('#rows .tag[data-status="approved"]')).to_have_count(3)
         page.locator("#drawing").set_input_files(fixture)
         expect(page.locator("#status")).to_contain_text("기존 검토 상태")
-        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        expect(page.locator('#rows .tag[data-status="approved"]')).to_have_count(3)
         page.locator("#drawing").set_input_files(large)
         page.locator("#cancel").click()
         expect(page.locator("#status")).to_contain_text("취소했습니다")
-        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        expect(page.locator('#rows .tag[data-status="approved"]')).to_have_count(3)
         page.locator("#drawing").set_input_files(other)
         expect(page.locator("#rows")).to_contain_text("11")
         expect(page.locator("#export")).to_be_disabled()
@@ -368,21 +394,22 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
         expect(page.locator("#status")).to_contain_text("백업을 복원할 수 없습니다")
         expect(page.locator("#rows")).to_contain_text("11")
         page.locator("#drawing").set_input_files(fixture)
-        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        expect(page.locator('#rows .tag[data-status="approved"]')).to_have_count(3)
 
         restored = browser.new_context(accept_downloads=True, service_workers="block")
         restored.route("**/*", inspect_request)
         empty = restored.new_page()
-        empty.on("pageerror", lambda error: errors.append(str(error)))
+        empty.on("pageerror", lambda error: errors.append(error.stack or str(error)))
         empty.goto(review_url)
         expect(empty.locator("#project")).to_be_hidden()
         empty.locator("#restore").set_input_files(backup)
-        expect(empty.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        expect(empty.locator('#rows .tag[data-status="approved"]')).to_have_count(3)
         restored_xlsx = export(empty, temp / f"{channel}-restored.xlsx", "#export")
         assert excel_rows(restored_xlsx) == browser_rows
-        undone = empty.locator("#rows tr").filter(has_text="선형 길이")
-        undone.get_by_role("button", name="승인 취소").click()
-        expect(undone.get_by_role("button", name="승인", exact=True)).to_be_visible()
+        undone = empty.locator("#rows .row").filter(has_text="선형 길이")
+        undone.click()
+        empty.locator("#undo").click()
+        expect(empty.locator("#approve")).to_be_visible()
         undone_xlsx = export(empty, temp / f"{channel}-undone.xlsx", "#export")
         assert len(excel_rows(undone_xlsx)) == len(browser_rows) - 1
         restored.close()

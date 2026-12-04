@@ -1,4 +1,4 @@
-@import url("/theme-tokens.css");
+@import url("theme-tokens.css");
 :root{color:var(--ink);background:var(--paper);font-family:var(--sans);font-size:106.25%;line-height:1.6}
 *{box-sizing:border-box}
 body{margin:0}

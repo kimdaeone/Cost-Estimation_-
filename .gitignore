@@ -6,6 +6,7 @@
 !/browser-engine/
 !/browser-tests/
 /web/browser/runtime/
+/web/shared/
 !/distribution/
 !/mvp/
 /mvp/*

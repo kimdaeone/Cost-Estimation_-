@@ -2,7 +2,7 @@ name: Publish start page
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'browser-engine/**', 'mvp/Extractor/**', '.github/workflows/start-page.yml']
+    paths: ['web/**', 'browser-engine/**', 'mvp/Extractor/**', 'mvp/www/**', '.github/workflows/start-page.yml']
   workflow_dispatch:
 permissions:
   contents: read

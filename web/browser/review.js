@@ -4,7 +4,7 @@ import { approvedWorkbook } from "./workbook.js";
 
 const el = id => document.getElementById(id);
 const message = text => { el("status").textContent = text; };
-const canvas = el("viewer");
+const canvas = el("cad");
 const ctx = canvas.getContext("2d");
 const form = el("measure");
 const field = name => form.elements.namedItem(name);
@@ -13,6 +13,7 @@ const selection = new Set();
 const camera = { zoom: 1, x: 0, y: 0 };
 let bounds;
 let project;
+let selectedRow;
 let operation = 0;
 let saveRevision = 0;
 let drawingInProgress = false;
@@ -140,12 +141,12 @@ function draw() {
 function paint(entity, at, active) {
   const { points } = entity;
   const [x, y] = at(points[0]);
-  ctx.strokeStyle = active ? "#ffc477" : "#b4cfca";
+  ctx.strokeStyle = active ? "#ffdb76" : "#8ba7af";
   ctx.fillStyle = ctx.strokeStyle;
-  ctx.lineWidth = active ? 2.4 : 1;
+  ctx.lineWidth = active ? 2.8 : 0.8;
   if (points.length === 1) {
     ctx.fillRect(x - 2, y - 2, 4, 4);
-    if (typeof entity.text === "string" && (active || camera.zoom > 2)) ctx.fillText(entity.text.slice(0, 90), x + 4, y - 4);
+    if (typeof entity.text === "string") ctx.fillText(entity.text.slice(0, 90), x + 4, y - 4);
     return;
   }
   ctx.beginPath();
@@ -159,9 +160,9 @@ function refit() {
   draw();
 }
 
-function pointsBound() {
+function pointsBound(entities = drawn.values()) {
   let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
-  for (const { points } of drawn.values()) {
+  for (const { points } of entities) {
     for (const [x, y] of points) {
       left = Math.min(left, x);
       right = Math.max(right, x);
@@ -208,46 +209,94 @@ function toggle(handle) {
   renderSelection();
 }
 
+const statusText = { approved: "승인", proposed: "제안", rejected: "반려" };
+
+function renderEvidence() {
+  el("evidence").hidden = !selectedRow;
+  el("viewMode").disabled = !selectedRow;
+  if (!selectedRow) return;
+  const row = selectedRow;
+  el("item").textContent = row.item;
+  el("quantity").textContent = quantityText(row.quantity) + " " + row.unit;
+  el("state").textContent = statusText[row.status];
+  el("state").dataset.status = row.status;
+  const facts = document.createDocumentFragment();
+  for (const [label, value] of [["산식", row.formula], ["규격", row.spec], ["산출 범위", row.scope], ["검토 사항", row.note]]) {
+    if (value) facts.append(make("dt", label), make("dd", value));
+  }
+  el("facts").replaceChildren(facts);
+  el("objectFacts").textContent = row.handles.join(", ");
+  el("approve").hidden = row.status === "approved";
+  el("undo").hidden = row.status !== "approved";
+}
+
+function focusEvidence() {
+  if (!selectedRow) return;
+  const evidence = selectedRow.handles.map(handle => drawn.get(handle)).filter(Boolean);
+  const extent = pointsBound(evidence);
+  if (!extent) return;
+  const width = extent.right - extent.left, height = extent.top - extent.bottom;
+  const padding = (width || height) ? Math.max(width, height) * 0.2 : 50;
+  bounds = { left: extent.left - padding, right: extent.right + padding,
+    bottom: extent.bottom - padding, top: extent.top + padding };
+  refit();
+}
+
+function selectRow(row, focus) {
+  selectedRow = row;
+  selection.clear();
+  if (row) for (const handle of row.handles) if (drawn.has(handle)) selection.add(handle);
+  for (const node of el("rows").children) node.setAttribute("aria-pressed", String(node.dataset.rowId === row?.id));
+  renderEvidence();
+  renderSelection();
+  if (focus) focusEvidence();
+}
+
 function renderRows() {
   const fragment = document.createDocumentFragment();
   let approved = 0;
   for (const row of project.rows) {
-    const isApproved = row.status === "approved";
-    if (isApproved) approved++;
-    const item = make("td", row.item);
-    item.append(make("small", [row.scope, row.spec].filter(Boolean).join(" · ")));
-    const quantity = make("td", quantityText(row.quantity) + " " + row.unit);
-    const evidence = make("td", row.formula);
-    evidence.append(make("small", row.handles.join(", ")), make("small", row.note),
-      button("근거 보기", () => {
-        selection.clear();
-        row.handles.filter(handle => drawn.has(handle)).forEach(handle => selection.add(handle));
-        el("search").value = "";
-        renderObjects();
-        renderSelection();
-        el("viewer-title").scrollIntoView({ block: "center" });
-      }));
-    const status = make("td");
-    status.append(make("small", isApproved ? "승인됨" : "검토 대기"));
-    status.append(button(isApproved ? "승인 취소" : "승인", () => {
-      row.status = isApproved ? "proposed" : "approved";
-      if (isApproved) delete row.lastApprovalVersion;
-      else row.lastApprovalVersion = "browser-preview-1";
-      renderRows();
-      void persist(isApproved ? "승인을 취소했습니다." : "검토한 수량을 승인했습니다.");
-    }));
-    const tr = make("tr");
-    tr.dataset.rowId = row.id;
-    tr.append(item, quantity, evidence, status);
-    fragment.append(tr);
+    if (row.status === "approved") approved++;
+    const entry = button("", () => selectRow(row, true));
+    entry.className = "row";
+    entry.dataset.rowId = row.id;
+    entry.setAttribute("aria-pressed", String(row === selectedRow));
+    const description = make("span");
+    description.className = "quantity-description";
+    description.append(make("b", [row.item, row.spec].filter(Boolean).join(" · ")), make("small", row.scope));
+    const quantity = make("span", quantityText(row.quantity));
+    quantity.className = "quantity-number";
+    const state = make("span", statusText[row.status]);
+    state.className = "tag";
+    state.dataset.status = row.status;
+    entry.append(description, quantity, make("span", row.unit), state);
+    fragment.append(entry);
   }
   el("rows").replaceChildren(fragment);
   el("row-count").textContent = `승인 ${approved}개 / 전체 ${project.rows.length}개`;
+  el("emptyQuantity").hidden = project.rows.length > 0;
   el("export").disabled = approved === 0;
+  renderEvidence();
 }
+
+function setApproval(approved) {
+  if (!selectedRow) return;
+  selectedRow.status = approved ? "approved" : "proposed";
+  if (approved) selectedRow.lastApprovalVersion = "browser-preview-1";
+  else delete selectedRow.lastApprovalVersion;
+  renderRows();
+  el(approved ? "undo" : "approve").focus({preventScroll:true});
+  void persist(approved ? "검토한 수량을 승인했습니다." : "승인을 취소했습니다.");
+}
+el("approve").onclick = () => setApproval(true);
+el("undo").onclick = () => setApproval(false);
 
 function openProject(candidate) {
   project = candidate;
+  selectedRow = undefined;
+  el("welcome").hidden = el("upload").hidden = true;
+  setMapOnly(false);
+  el("manual").open = false;
   drawn.clear();
   selection.clear();
   for (const entity of candidate.drawing.entities) {
@@ -279,6 +328,7 @@ function openProject(candidate) {
   resizeDrawing();
   renderSelection();
   renderRows();
+  selectRow(project.rows[0], false);
 }
 
 function overlap(row, prior) {
@@ -309,6 +359,7 @@ form.addEventListener("submit", async event => {
     if (project.rows.some(prior => overlap(row, prior))) throw new Error("이미 선택한 근거가 기존 산출 행에 있습니다.");
     project.rows.push(row);
     renderRows();
+    selectRow(row, false);
     void persist("물량 제안을 추가했습니다.");
   } catch (error) {
     if (owner === project) el("measure-error").textContent = error.message;
@@ -330,13 +381,42 @@ el("clear").addEventListener("click", () => {
   selection.clear();
   renderSelection();
 });
-el("fit").addEventListener("click", refit);
+function setMapOnly(wide) {
+  el("workspace").classList.toggle("map-only", wide);
+  el("layoutMode").setAttribute("aria-pressed", String(wide));
+  el("layoutMode").textContent = wide ? "도면·물량 나란히 보기" : "도면 전체 화면";
+}
+el("layoutMode").onclick = () => setMapOnly(el("layoutMode").getAttribute("aria-pressed") !== "true");
+el("viewMode").onclick = () => selectRow(selectedRow, true);
+el("fit").onclick = () => { bounds = pointsBound(); refit(); };
+function openManual() {
+  setMapOnly(false);
+  el("manual").open = true;
+  el("manual").scrollIntoView({block:"start"});
+  el("search").focus({preventScroll:true});
+}
+el("startManual").onclick = openManual;
+el("jumpManual").onclick = event => { event.preventDefault(); openManual(); };
+el("choose").onclick = el("replace").onclick = () => el("drawing").click();
+el("restore-button").onclick = () => el("restore").click();
 function zoom(factor) {
   camera.zoom = Math.max(0.25, Math.min(128, camera.zoom * factor));
   draw();
 }
 el("zoom-in").addEventListener("click", () => zoom(1.5));
 el("zoom-out").addEventListener("click", () => zoom(1 / 1.5));
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15);
+}, { passive: false });
+canvas.addEventListener("keydown", event => {
+  const movement = { ArrowLeft:[40,0], ArrowRight:[-40,0], ArrowUp:[0,40], ArrowDown:[0,-40] }[event.key];
+  if (!movement) return;
+  event.preventDefault();
+  camera.x += movement[0];
+  camera.y += movement[1];
+  draw();
+});
 let drag;
 canvas.addEventListener("pointerdown", event => {
   canvas.setPointerCapture(event.pointerId);

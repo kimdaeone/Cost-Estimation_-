@@ -18,8 +18,12 @@
     </PropertyGroup>
     <Error Condition="!Exists('$(PublishedFramework)dotnet.js')" Text="Cannot find the published browser runtime." />
     <ItemGroup>
+      <SharedAppearance Include="../mvp/www/style.css;../mvp/www/theme.js;../mvp/www/theme-tokens.css" />
+      <SharedFont Include="../mvp/www/fonts/*" />
       <BrowserRuntimeAsset Include="$(PublishedFramework)**/*" Exclude="$(PublishedFramework)**/*.br;$(PublishedFramework)**/*.gz" />
     </ItemGroup>
+    <Copy SourceFiles="@(SharedAppearance)" DestinationFolder="../web/shared" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(SharedFont)" DestinationFolder="../web/shared/fonts" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(BrowserRuntimeAsset)"
           DestinationFiles="@(BrowserRuntimeAsset->'$(MSBuildProjectDirectory)/../web/browser/runtime/_framework/%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
