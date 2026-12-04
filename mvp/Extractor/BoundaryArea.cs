@@ -5,16 +5,21 @@ using NetTopologySuite.Operation.Linemerge;
 
 // Each request measures one horizontal, straight-edged model-space face.
 // Equal segments can come from a hatch, a polyline, and separate LINE entities.
-internal static class BoundaryArea
+public static class BoundaryArea
 {
     public static void Run()
     {
         Console.InputEncoding = System.Text.Encoding.UTF8;
         Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        var entities = JsonSerializer.Deserialize<Record[]>(Console.In.ReadToEnd(),
+        Console.WriteLine(MeasureJson(Console.In.ReadToEnd()));
+    }
+
+    public static string MeasureJson(string json)
+    {
+        var entities = JsonSerializer.Deserialize<Record[]>(json,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        try { Console.WriteLine(JsonSerializer.Serialize(Measure(entities))); }
-        catch (ArgumentException error) { Console.WriteLine(JsonSerializer.Serialize(new { error = error.Message })); }
+        try { return JsonSerializer.Serialize(Measure(entities)); }
+        catch (ArgumentException error) { return JsonSerializer.Serialize(new { error = error.Message }); }
     }
 
     static object Measure(Record[] entities)
