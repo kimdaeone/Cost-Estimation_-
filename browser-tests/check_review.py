@@ -328,6 +328,8 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
         for mode in ("dark", "light"):
             page.locator(f'[data-theme-set="{mode}"]').click()
             expect(page.locator("html")).to_have_attribute("data-theme", mode)
+            button_color = "rgb(124, 134, 232)" if mode == "dark" else "rgb(85, 97, 204)"
+            expect(page.locator("#choose")).to_have_css("background-color", button_color)
         page.locator("#tools > summary").click()
         start = perf_counter()
         page.locator("#drawing").set_input_files(fixture)

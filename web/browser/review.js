@@ -145,8 +145,24 @@ function paint(entity, at, active) {
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = active ? 2.8 : 0.8;
   if (points.length === 1) {
-    ctx.fillRect(x - 2, y - 2, 4, 4);
-    if (typeof entity.text === "string") ctx.fillText(entity.text.slice(0, 90), x + 4, y - 4);
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (!entity.text) {
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    if (typeof entity.text === "string") {
+      ctx.font = active ? "bold 15px sans-serif" : "12px sans-serif";
+      ctx.fillStyle = active ? "#ffe6a3" : "#c4d5d9";
+      const label = entity.text.slice(0, 90);
+      if (active) {
+        ctx.strokeStyle = "#19333b";
+        ctx.lineWidth = 4;
+        ctx.strokeText(label, x + 8, y - 8);
+      }
+      ctx.fillText(label, x + (active ? 8 : 0), y - (active ? 8 : 0));
+    }
     return;
   }
   ctx.beginPath();
