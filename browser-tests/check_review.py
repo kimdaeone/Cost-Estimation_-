@@ -69,9 +69,13 @@ def machine():
     }
 
 
-def browser_rss(process):
+def process_tree_rss(process):
+    try:
+        processes = [process, *process.children(recursive=True)]
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        processes = [process]
     total = 0
-    for child in [process, *process.children(recursive=True)]:
+    for child in processes:
         try:
             total += child.memory_info().rss
         except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -86,12 +90,12 @@ def large_open(browser, context, page, drawing):
     pid, = [int(entry["id"]) for entry in processes if entry["type"] == "browser"]
     process = psutil.Process(pid)
     stopped = Event()
-    rss_before = browser_rss(process)
+    rss_before = process_tree_rss(process)
     rss_samples = [rss_before]
 
     def collect_rss():
         while not stopped.wait(0.025):
-            rss_samples.append(browser_rss(process))
+            rss_samples.append(process_tree_rss(process))
 
     heap_before = page_cdp.send("Runtime.getHeapUsage")["usedSize"]
     page.evaluate("""() => {
@@ -121,7 +125,7 @@ def large_open(browser, context, page, drawing):
             return measurement.samples;
         }""")
         heap_after = page_cdp.send("Runtime.getHeapUsage")["usedSize"]
-        rss_after = browser_rss(process)
+        rss_after = process_tree_rss(process)
     finally:
         stopped.set()
         sampler.join()
@@ -143,9 +147,25 @@ def large_open(browser, context, page, drawing):
 def desktop_extract(extractor, drawing):
     output = drawing.with_suffix(".json")
     start = perf_counter()
-    subprocess.run(["dotnet", extractor, drawing, output], check=True, timeout=180)
+    command = ["dotnet", extractor, drawing, output]
+    with subprocess.Popen(command) as child:
+        process = psutil.Process(child.pid)
+        peak = 0
+        while child.poll() is None:
+            peak = max(peak, process_tree_rss(process))
+            try:
+                child.wait(timeout=0.025)
+            except subprocess.TimeoutExpired:
+                if perf_counter() - start > 180:
+                    child.kill()
+                    raise subprocess.TimeoutExpired(command, 180) from None
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode, command)
     elapsed = milliseconds(start)
-    return json.loads(output.read_bytes()), elapsed
+    return json.loads(output.read_bytes()), {
+        "desktop_extract_ms": elapsed,
+        "desktop_extractor_tree_rss_peak_mib": mib(peak),
+    }
 
 
 def fixtures(temp, line_count):
@@ -259,8 +279,8 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
     review_address = urlsplit(review_url)
     origin = f"{review_address.scheme}://{review_address.netloc}"
     fixture, other, large = drawings
-    parsed, desktop_small_ms = desktop[0]
-    parsed_large, desktop_large_ms = desktop[2]
+    parsed, desktop_small = desktop[0]
+    parsed_large, desktop_large = desktop[2]
     rectangle = [entity["handle"] for entity in parsed["entities"] if entity["type"] == "Line"]
     with pw.chromium.launch(channel=channel) as browser:
         context = browser.new_context(accept_downloads=True, service_workers="block")
@@ -291,9 +311,9 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
             assert any(url.endswith(".wasm") for url in request_counts), request_counts
             return {
                 "browser": channel, "version": browser.version,
-                "small": {"entities": len(parsed["entities"]), "desktop_extract_ms": desktop_small_ms,
+                "small": {"entities": len(parsed["entities"]), **desktop_small,
                           "browser_extract_ms": small_ms},
-                "large": {"entities": len(parsed_large["entities"]), "desktop_extract_ms": desktop_large_ms,
+                "large": {"entities": len(parsed_large["entities"]), **desktop_large,
                           "browser_extract_ms": large_ms},
             }
         expect(page.locator("#export")).to_be_disabled()
@@ -376,10 +396,10 @@ def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_
         return {
             "browser": channel, "version": browser.version,
             "small": {"bytes": fixture.stat().st_size, "entities": len(parsed["entities"]),
-                      "desktop_extract_ms": desktop_small_ms, "browser_extract_ms": small_ms,
+                      **desktop_small, "browser_extract_ms": small_ms,
                       "open_ui_ms": initial_open_ms},
             "large": {"bytes": large.stat().st_size, "entities": len(parsed_large["entities"]),
-                      "desktop_extract_ms": desktop_large_ms, "browser_extract_ms": large_ms,
+                      **desktop_large, "browser_extract_ms": large_ms,
                       **large_metrics},
             "approved_rows": len(browser_rows) - 1,
             "excel_columns_different_from_desktop_by_item": workbook_differences,
