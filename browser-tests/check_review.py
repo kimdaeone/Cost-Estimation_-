@@ -1,0 +1,418 @@
+"""Exercise the static DWG review in the installed Chrome and Edge channels."""
+import argparse
+import base64
+from collections import Counter
+from contextlib import contextmanager, nullcontext
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+from threading import Event, Thread
+from time import perf_counter
+from urllib.parse import urljoin, urlsplit
+
+from openpyxl import load_workbook
+from playwright.sync_api import expect, sync_playwright
+import psutil
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "mvp"))
+from server import Projects, build_extractor, workbook_bytes
+
+
+@contextmanager
+def serve():
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.command, self.path))
+            super().do_GET()
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=ROOT / "web")) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", requests
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def milliseconds(start):
+    return round((perf_counter() - start) * 1000, 1)
+
+
+def mib(byte_count):
+    return round(byte_count / 1024**2, 2)
+
+
+def machine():
+    cpu = platform.processor()
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+            cpu, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+    return {
+        "os": platform.platform(), "cpu": cpu.strip(),
+        "physical_cores": psutil.cpu_count(logical=False), "logical_cores": psutil.cpu_count(),
+        "ram_mib": mib(psutil.virtual_memory().total),
+    }
+
+
+def browser_rss(process):
+    total = 0
+    for child in [process, *process.children(recursive=True)]:
+        try:
+            total += child.memory_info().rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    return total
+
+
+def large_open(browser, context, page, drawing):
+    browser_cdp = browser.new_browser_cdp_session()
+    page_cdp = context.new_cdp_session(page)
+    processes = browser_cdp.send("SystemInfo.getProcessInfo")["processInfo"]
+    pid, = [int(entry["id"]) for entry in processes if entry["type"] == "browser"]
+    process = psutil.Process(pid)
+    stopped = Event()
+    rss_before = browser_rss(process)
+    rss_samples = [rss_before]
+
+    def collect_rss():
+        while not stopped.wait(0.025):
+            rss_samples.append(browser_rss(process))
+
+    heap_before = page_cdp.send("Runtime.getHeapUsage")["usedSize"]
+    page.evaluate("""() => {
+        const samples = [];
+        let previous = performance.now();
+        const measurement = {samples, frame: 0};
+        const tick = now => {
+            samples.push(now - previous);
+            previous = now;
+            measurement.frame = requestAnimationFrame(tick);
+        };
+        window.takeoffFrameMeasurement = measurement;
+        measurement.frame = requestAnimationFrame(tick);
+    }""")
+    sampler = Thread(target=collect_rss, daemon=True)
+    sampler.start()
+    try:
+        start = perf_counter()
+        page.locator("#drawing").set_input_files(drawing)
+        expect(page.locator("#source")).to_have_text(drawing.name, timeout=120000)
+        open_ms = milliseconds(start)
+        frame_gaps = page.evaluate("""async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const measurement = window.takeoffFrameMeasurement;
+            cancelAnimationFrame(measurement.frame);
+            delete window.takeoffFrameMeasurement;
+            return measurement.samples;
+        }""")
+        heap_after = page_cdp.send("Runtime.getHeapUsage")["usedSize"]
+        rss_after = browser_rss(process)
+    finally:
+        stopped.set()
+        sampler.join()
+        page_cdp.detach()
+        browser_cdp.detach()
+    return {
+        "open_ui_ms": open_ms,
+        "frame_samples": len(frame_gaps),
+        "frame_gap_max_ms": round(max(frame_gaps), 1),
+        "frames_over_50_ms": sum(gap > 50 for gap in frame_gaps),
+        "page_js_heap_before_mib": mib(heap_before),
+        "page_js_heap_after_mib": mib(heap_after),
+        "browser_tree_rss_before_mib": mib(rss_before),
+        "browser_tree_rss_peak_mib": mib(max(rss_after, *rss_samples)),
+        "browser_tree_rss_after_mib": mib(rss_after),
+    }
+
+
+def desktop_extract(extractor, drawing):
+    output = drawing.with_suffix(".json")
+    start = perf_counter()
+    subprocess.run(["dotnet", extractor, drawing, output], check=True, timeout=180)
+    elapsed = milliseconds(start)
+    return json.loads(output.read_bytes()), elapsed
+
+
+def fixtures(temp, line_count):
+    generator = ROOT / "mvp/tests/SyntheticDrawing/SyntheticDrawing.csproj"
+    subprocess.run(["dotnet", "build", generator, "-c", "Release", "--nologo"], check=True)
+    dll, = generator.parent.glob("bin/Release/*/SyntheticDrawing.dll")
+    results = []
+    for folder, name, extra, quantity in (
+        ("small", "합성 도면.dwg", 0, 7),
+        ("same-name", "합성 도면.dwg", 2, 11),
+        ("large", "성능 도면.dwg", line_count, 7),
+    ):
+        out = temp / folder / name
+        out.parent.mkdir()
+        subprocess.run(["dotnet", dll, out, str(extra), str(quantity)], check=True)
+        results.append(out)
+    return results
+
+
+def export(page, target, selector):
+    with page.expect_download() as event:
+        page.locator(selector).click()
+    download = event.value
+    assert download.failure() is None
+    download.save_as(target)
+    return target
+
+
+def excel_rows(source):
+    with_book = load_workbook(source, read_only=True)
+    try:
+        sheet = with_book["승인 물량"]
+        for row in list(sheet.rows)[1:]:
+            assert all(cell.data_type != "f" for cell in row), "Drawing content became an Excel formula"
+        return list(sheet.values)
+    finally:
+        with_book.close()
+
+
+def proposals(page, rectangle):
+    form = page.locator("#measure")
+    scope = "합성 모형 공간"
+    methods = (
+        ("count", "선택 개수", 4, "개"),
+        ("length", "선형 길이", 2.6, "m"),
+        ("area", "=1+1", 0.36, "m²"),
+    )
+    for method, item, _, _ in methods:
+        for handle in rectangle:
+            page.locator(f'#objects input[value="{handle}"]').check()
+        form.locator('[name="method"]').select_option(method)
+        form.locator('[name="item"]').fill(item)
+        form.locator('[name="scope"]').fill(scope)
+        if method != "count":
+            form.locator('[name="unit"]').select_option("mm")
+            form.locator('[name="confirmed"]').check()
+        if method == "area":
+            page.locator(f'#objects input[value="{rectangle[-1]}"]').uncheck()
+            form.locator('button[type="submit"]').click()
+            expect(page.locator("#measure-error")).not_to_be_empty()
+            expect(page.locator("#rows tr").filter(has_text=item)).to_have_count(0)
+            page.locator(f'#objects input[value="{rectangle[-1]}"]').check()
+        form.locator('button[type="submit"]').click()
+        expect(page.locator("#rows tr").filter(has_text=item)).to_have_count(1, timeout=30000)
+    return scope, methods
+
+
+def compare_desktop_workbook(store, drawing, rectangle, scope, methods, browser_rows):
+    project = store.create(drawing.name, drawing.read_bytes())
+    for method, item, quantity, unit in methods:
+        payload = dict(item=item, scope=scope, handles=rectangle, view=scope,
+                       drawingUnit="mm", planeConfirmed=True, measurementMode="boundary")
+        project = store.add_measurement(project["id"], payload, method)
+        row = project["rows"][-1]
+        assert (row["quantity"], row["unit"]) == (quantity, unit), row
+    for row in project["rows"]:
+        if row["item"] != "선택 개수":
+            project = store.review(project["id"], row["id"], "approved")
+    desktop_rows = excel_rows(io.BytesIO(workbook_bytes(project)))
+    assert browser_rows[0] == desktop_rows[0]
+
+    def quantities(rows):
+        return {row[2]: (row[4], row[5], set(row[7].replace(" ", "").split(","))) for row in rows[1:]}
+
+    assert quantities(browser_rows) == quantities(desktop_rows), (browser_rows, desktop_rows)
+    assert all(row[13] for row in browser_rows[1:]), "Missing approval program version"
+    desktop_by_item = {row[2]: row for row in desktop_rows[1:]}
+    return {
+        row[2]: [browser_rows[0][i] for i, values in enumerate(zip(row, desktop_by_item[row[2]]))
+                 if values[0] != values[1]]
+        for row in browser_rows[1:]
+    }
+
+
+def raw_probe(page, drawing, baseline):
+    result = page.evaluate("""async ({name, contents}) => {
+        const {extract} = await import(new URL('./engine.js', location.href));
+        const file = new File([Uint8Array.fromBase64(contents)], name);
+        const start = performance.now();
+        const data = await extract(file);
+        return {data, ms: Math.round((performance.now() - start) * 10) / 10};
+    }""", {"name": drawing.name, "contents": base64.b64encode(drawing.read_bytes()).decode("ascii")})
+    data = result.pop("data")
+    assert data["source"]["sha256"].lower() == hashlib.sha256(drawing.read_bytes()).hexdigest()
+    different = sorted(key for key in data.keys() | baseline.keys() if data.get(key) != baseline.get(key))
+    assert not different, f"Extraction differs from desktop in {different}"
+    return result["ms"]
+
+
+def run_channel(pw, channel, review_url, temp, drawings, desktop, store, engine_only):
+    review_address = urlsplit(review_url)
+    origin = f"{review_address.scheme}://{review_address.netloc}"
+    fixture, other, large = drawings
+    parsed, desktop_small_ms = desktop[0]
+    parsed_large, desktop_large_ms = desktop[2]
+    rectangle = [entity["handle"] for entity in parsed["entities"] if entity["type"] == "Line"]
+    with pw.chromium.launch(channel=channel) as browser:
+        context = browser.new_context(accept_downloads=True, service_workers="block")
+        request_events = []
+        errors = []
+        request_counts = Counter()
+
+        def inspect_request(route):
+            request = route.request
+            address = urlsplit(request.url)
+            if (f"{address.scheme}://{address.netloc}" != origin or request.method != "GET"
+                    or request.post_data is not None or address.query or address.path.startswith("/api/")):
+                request_events.append((request.method, request.url))
+                route.abort()
+                return
+            request_counts[address.path] += 1
+            route.continue_()
+
+        context.route("**/*", inspect_request)
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.set_default_timeout(15000)
+        page.goto(review_url)
+        if engine_only:
+            small_ms = raw_probe(page, fixture, parsed)
+            large_ms = raw_probe(page, large, parsed_large)
+            assert not request_events and not errors, (request_events, errors)
+            assert any(url.endswith(".wasm") for url in request_counts), request_counts
+            return {
+                "browser": channel, "version": browser.version,
+                "small": {"entities": len(parsed["entities"]), "desktop_extract_ms": desktop_small_ms,
+                          "browser_extract_ms": small_ms},
+                "large": {"entities": len(parsed_large["entities"]), "desktop_extract_ms": desktop_large_ms,
+                          "browser_extract_ms": large_ms},
+            }
+        expect(page.locator("#export")).to_be_disabled()
+        start = perf_counter()
+        page.locator("#drawing").set_input_files(fixture)
+        expect(page.locator("#source")).to_have_text(fixture.name, timeout=120000)
+        expect(page.locator("#rows")).to_contain_text("시험 철거", timeout=30000)
+        initial_open_ms = milliseconds(start)
+        expect(page.locator("#export")).to_be_disabled()
+        assert page.locator("#objects input").count() == len(parsed["entities"])
+        row = page.locator("#rows tr").filter(has_text="시험 철거")
+        row.get_by_role("button", name="근거 보기").click()
+        expect(page.locator("#objects input:checked")).to_have_count(1)
+        page.locator("#clear").click()
+        scope, methods = proposals(page, rectangle)
+
+        # Approvals and file generation continue after connectivity is removed.
+        context.set_offline(True)
+        for item in ("시험 철거", "선형 길이", "=1+1"):
+            row = page.locator("#rows tr").filter(has_text=item)
+            row.get_by_role("button", name="승인", exact=True).click()
+            expect(row.get_by_role("button", name="승인 취소")).to_be_visible()
+        xlsx = export(page, temp / f"{channel}.xlsx", "#export")
+        browser_rows = excel_rows(xlsx)
+        workbook_differences = compare_desktop_workbook(store, fixture, rectangle, scope, methods, browser_rows)
+        backup = export(page, temp / f"{channel}.json", "#backup")
+        snapshot = json.loads(backup.read_bytes())
+        assert snapshot["drawing"]["source"]["sha256"].lower() == parsed["source"]["sha256"].lower()
+        assert Counter(row["status"] for row in snapshot["rows"]) == {"approved": 3, "proposed": 1}
+        context.set_offline(False)
+
+        page.reload()
+        expect(page.locator("#source")).to_have_text(fixture.name)
+        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        page.locator("#drawing").set_input_files(fixture)
+        expect(page.locator("#status")).to_contain_text("기존 검토 상태")
+        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        page.locator("#drawing").set_input_files(large)
+        page.locator("#cancel").click()
+        expect(page.locator("#status")).to_contain_text("취소했습니다")
+        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        page.locator("#drawing").set_input_files(other)
+        expect(page.locator("#rows")).to_contain_text("11")
+        expect(page.locator("#export")).to_be_disabled()
+        page.locator("#drawing").set_input_files({"name": "invalid.dwg", "mimeType": "application/octet-stream",
+                                                 "buffer": b"not a DWG"})
+        expect(page.locator("#status")).to_contain_text("읽을 수 없습니다")
+        expect(page.locator("#rows")).to_contain_text("11")
+        invalid_backup = temp / "invalid.json"
+        invalid_backup.write_text("{}")
+        page.locator("#restore").set_input_files(invalid_backup)
+        expect(page.locator("#status")).to_contain_text("백업을 복원할 수 없습니다")
+        expect(page.locator("#rows")).to_contain_text("11")
+        page.locator("#drawing").set_input_files(fixture)
+        expect(page.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+
+        restored = browser.new_context(accept_downloads=True, service_workers="block")
+        restored.route("**/*", inspect_request)
+        empty = restored.new_page()
+        empty.on("pageerror", lambda error: errors.append(str(error)))
+        empty.goto(review_url)
+        expect(empty.locator("#project")).to_be_hidden()
+        empty.locator("#restore").set_input_files(backup)
+        expect(empty.locator("#rows").get_by_role("button", name="승인 취소")).to_have_count(3)
+        restored_xlsx = export(empty, temp / f"{channel}-restored.xlsx", "#export")
+        assert excel_rows(restored_xlsx) == browser_rows
+        undone = empty.locator("#rows tr").filter(has_text="선형 길이")
+        undone.get_by_role("button", name="승인 취소").click()
+        expect(undone.get_by_role("button", name="승인", exact=True)).to_be_visible()
+        undone_xlsx = export(empty, temp / f"{channel}-undone.xlsx", "#export")
+        assert len(excel_rows(undone_xlsx)) == len(browser_rows) - 1
+        restored.close()
+
+        small_ms = raw_probe(page, fixture, parsed)
+        large_ms = raw_probe(page, large, parsed_large)
+        large_metrics = large_open(browser, context, page, large)
+        assert not request_events, request_events
+        assert not errors, errors
+        assert any(url.endswith(".wasm") for url in request_counts), request_counts
+        return {
+            "browser": channel, "version": browser.version,
+            "small": {"bytes": fixture.stat().st_size, "entities": len(parsed["entities"]),
+                      "desktop_extract_ms": desktop_small_ms, "browser_extract_ms": small_ms,
+                      "open_ui_ms": initial_open_ms},
+            "large": {"bytes": large.stat().st_size, "entities": len(parsed_large["entities"]),
+                      "desktop_extract_ms": desktop_large_ms, "browser_extract_ms": large_ms,
+                      **large_metrics},
+            "approved_rows": len(browser_rows) - 1,
+            "excel_columns_different_from_desktop_by_item": workbook_differences,
+            "static_asset_requests": sum(request_counts.values()),
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--channel", action="append", choices=("chrome", "msedge"))
+    parser.add_argument("--url", help="Full HTTPS URL of the deployed browser review page, such as https://host/browser/")
+    parser.add_argument("--engine-only", action="store_true", help="Compare raw extraction without review UI checks")
+    parser.add_argument("--large-lines", type=int, default=20000)
+    parser.add_argument("--output", type=Path)
+    options = parser.parse_args()
+    hosting = nullcontext((options.url, [])) if options.url else serve()
+    with tempfile.TemporaryDirectory(prefix="takeoff-browser-test-") as directory, hosting as host, sync_playwright() as pw:
+        temp = Path(directory)
+        drawings = fixtures(temp, options.large_lines)
+        extractor = build_extractor()
+        desktop = [desktop_extract(extractor, drawing) for drawing in drawings]
+        store = Projects(temp / "desktop-state", extractor)
+        url, requests = host
+        review_url = url if options.url else urljoin(url, "/browser/")
+        results = [run_channel(pw, channel, review_url, temp, drawings, desktop, store, options.engine_only)
+                   for channel in options.channel or ("chrome", "msedge")]
+        assert all(method == "GET" and not urlsplit(path).query and not path.startswith("/api/")
+                   for method, path in requests), requests
+        report = json.dumps({"machine": machine(), "browsers": results}, ensure_ascii=False, indent=2)
+        if options.output:
+            options.output.write_text(report + "\n", encoding="utf-8")
+        print(report)
+
+
+if __name__ == "__main__":
+    main()

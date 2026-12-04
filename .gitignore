@@ -3,6 +3,9 @@
 !/.gitignore
 !/.github/
 !/web/
+!/browser-engine/
+!/browser-tests/
+/web/browser/runtime/
 !/distribution/
 !/mvp/
 /mvp/*

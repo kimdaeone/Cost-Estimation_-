@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>false</PublishTrimmed>
+    <BlazorEnableCompression>false</BlazorEnableCompression>
+    <!-- The browser invokes the shared extractor methods directly. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../mvp/Extractor/Extractor.csproj" />
+  </ItemGroup>
+  <Target Name="CopyBrowserRuntime" AfterTargets="Publish">
+    <PropertyGroup>
+      <PublishedFramework>$(PublishDir)wwwroot/_framework/</PublishedFramework>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(PublishedFramework)dotnet.js')" Text="Cannot find the published browser runtime." />
+    <ItemGroup>
+      <BrowserRuntimeAsset Include="$(PublishedFramework)**/*" Exclude="$(PublishedFramework)**/*.br;$(PublishedFramework)**/*.gz" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BrowserRuntimeAsset)"
+          DestinationFiles="@(BrowserRuntimeAsset->'$(MSBuildProjectDirectory)/../web/browser/runtime/_framework/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>
